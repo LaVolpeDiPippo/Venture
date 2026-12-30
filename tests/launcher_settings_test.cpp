@@ -303,3 +303,21 @@ TEST_CASE("A runtime manifest's library resolves beside the manifest") {
         "/opt/x/libxr.so");
   CHECK(environment::steamvr_library(manifest, R"({"runtime":{"name":"none"}})").empty());
 }
+
+
+TEST_CASE("Dev Identity enablement and the one-time prompt answer persist per app") {
+  Profile profile;
+  auto settings = library::Settings::load(profile.root);
+  CHECK(settings.dev_identity.empty());
+  CHECK(settings.dev_identity_asked.empty());
+
+  settings.dev_identity = {"com.example.devapp", "com.other.localapp"};
+  settings.dev_identity_asked = {"com.example.devapp", "com.example.optedout"};
+  settings.save(profile.root);
+
+  const auto loaded = library::Settings::load(profile.root);
+  CHECK(loaded.dev_identity == settings.dev_identity);
+  CHECK(loaded.dev_identity_asked == settings.dev_identity_asked);
+  CHECK_FALSE(loaded.dev_identity.contains("com.example.optedout"));
+  CHECK_FALSE(loaded.dev_identity_asked.contains("com.other.localapp"));
+}
