@@ -1968,8 +1968,10 @@ void Core::launch_game(std::string_view id, std::string_view requested,
                        const LaunchDetails& details, std::shared_ptr<LaunchRequest> reply) {
   // Any installed game launches; the account only decides whose platform
   // answers the game gets.
-  auto choice = requested == "local" ? library::LaunchChoice{}
-                                     : launch_choice(id, requested);
+  const bool requested_dev_identity = settings_.dev_identity.contains(std::string(id));
+  auto choice = (requested == "local" || requested_dev_identity)
+                    ? library::LaunchChoice{}
+                    : launch_choice(id, requested);
   if (choice.status == library::LaunchStatus::reconnect)
     throw std::runtime_error(i18n::tr("Reconnect that account before playing, or choose another."));
   const std::string game_id(id);
