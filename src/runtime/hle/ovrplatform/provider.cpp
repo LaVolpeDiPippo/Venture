@@ -222,6 +222,7 @@ class OwnedLibrary final : public Provider {
         error.http_status = response.status;
         return {std::move(error)};
       }
+      log::info("ovrplatform", "Meta UserProof generated for {} (single-use nonce; value withheld).", app_.package);
       return {{}, {}, nonce->get<std::string>()};
     } catch (...) {
       return {failure(ErrorCode::unavailable)};
