@@ -445,7 +445,10 @@ def build_dependency():
     # still need the original sibling headers.
     for unit in map(Path, DECODE_UNITS):
         make_flags.append(f'--eval={unit.with_suffix(".o").as_posix()}: CFLAGS += -iquote src/{unit.parent}')
-    subprocess.run([make, *make_flags, '-j4'], cwd=build, env=env, check=True)
+    # Windows Git Bash/MinGW process spawning can stall with several concurrent
+    # compiler shells. Build FFmpeg serially on Windows; keep parallel builds on POSIX.
+    make_jobs = '-j1' if os.name == 'nt' else '-j4'
+    subprocess.run([make, *make_flags, make_jobs], cwd=build, env=env, check=True)
     verify_decode_objects(build)
     subprocess.run([make, *make_flags, 'install'], cwd=build, env=env, check=True)
     (install / 'include/ffnvcodec').mkdir(exist_ok=True, parents=True)
