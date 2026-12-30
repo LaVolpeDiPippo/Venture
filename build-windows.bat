@@ -57,7 +57,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo [1/4] Provision pinned toolchains, JDK, ANGLE and verified FFmpeg...
+echo [1/5] Provision pinned toolchains, JDK, ANGLE and verified FFmpeg...
 %PYTHON% tools\bootstrap.py --jdk --angle
 if errorlevel 1 goto :failed
 
@@ -67,12 +67,12 @@ if not exist ".deps\cmake\bin\cmake.exe" (
 )
 
 echo.
-echo [2/4] Configure Windows Release...
+echo [2/5] Configure Windows Release...
 ".deps\cmake\bin\cmake.exe" --preset windows-release -DVENTURE_BUILD_TESTS=OFF
 if errorlevel 1 goto :failed
 
 echo.
-echo [3/4] Compile Venture...
+echo [3/5] Compile Venture...
 ".deps\cmake\bin\cmake.exe" --build --preset windows-release --parallel %VENTURE_BUILD_JOBS%
 if errorlevel 1 goto :failed
 
@@ -82,8 +82,34 @@ if not exist "build\windows-release\bin\venture.exe" (
 )
 
 echo.
-echo [4/4] Create portable ZIP and Windows installer...
-".deps\cmake\bin\cmake.exe" --build --preset windows-release --target package-release --parallel %VENTURE_BUILD_JOBS%
+echo [4/4] Ensure NSIS is installed for the Windows installer...
+set "NSIS_DIR="
+for %%D in ("%ProgramFiles(x86)%\NSIS" "%ProgramFiles%\NSIS" "%LOCALAPPDATA%\Programs\NSIS") do (
+    if exist "%%~D\makensis.exe" set "NSIS_DIR=%%~D"
+)
+if not defined NSIS_DIR (
+    where winget >nul 2>nul
+    if errorlevel 1 (
+        echo ERROR: NSIS is missing and WinGet is unavailable.
+        echo Install NSIS from https://nsis.sourceforge.io/Download then run this file again.
+        goto :failed
+    )
+    echo NSIS is missing. Installing it with WinGet...
+    winget install --id NSIS.NSIS --exact --silent --accept-package-agreements --accept-source-agreements
+    if errorlevel 1 goto :failed
+    for %%D in ("%ProgramFiles(x86)%\NSIS" "%ProgramFiles%\NSIS" "%LOCALAPPDATA%\Programs\NSIS") do (
+        if exist "%%~D\makensis.exe" set "NSIS_DIR=%%~D"
+    )
+)
+if not defined NSIS_DIR (
+    echo ERROR: NSIS was installed but makensis.exe could not be located.
+    goto :failed
+)
+set "PATH=%NSIS_DIR%;%PATH%"
+
+echo.
+echo [5/5] Create portable ZIP and Windows installer...
+".deps\cmake\bin\cmake.exe" --build --preset windows-release --target package-windows --parallel %VENTURE_BUILD_JOBS%
 if errorlevel 1 goto :failed
 
 echo.
