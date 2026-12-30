@@ -4,6 +4,7 @@
 #include "common/layoutlib_component.h"
 #include "common/log.h"
 #include "common/environment.h"
+#include "common/android/adb.h"
 #include "common/search.h"
 #include "launcher/core.h"
 #include "launcher/i18n/i18n.h"
@@ -88,6 +89,13 @@ Import
   export-saves GAME [--serial SERIAL]
                                  Send an installed game's save data to a Quest
                                  over adb (the headset's saves are backed up first)
+
+Quest preflight
+  quest devices                  List Quest/Android devices visible to adb
+  quest inspect GAME [--serial SERIAL]
+                                 Check whether the game's package is installed on a Quest
+  quest launch GAME [--serial SERIAL]
+                                 Start the installed native game on a Quest
 
 Accounts
   accounts                       Signed-in Meta accounts
@@ -592,6 +600,7 @@ private:
   int import_cmd(const Args &);
   int import_saves_cmd(const Args &);
   int export_saves_cmd(const Args &);
+  int quest_cmd(const Args &);
   int accounts_cmd(const Args &);
   int settings_cmd(const Args &);
 };
@@ -911,6 +920,107 @@ int Cli::export_saves_cmd(const Args &args) {
   std::cout << std::format("Sent {} save files ({}) of {} to the headset.\n", n.files, bytes(n.bytes), g.name);
   if (n.kept) std::cout << std::format("{} files the headset would not back up were left unchanged.\n", n.kept);
   if (!n.backup.empty()) std::cout << "The headset's previous saves are in " << paths::utf8(n.backup) << "\n";
+  return 0;
+}
+
+int Cli::quest_cmd(const Args &args) {
+  const std::string sub = args.words.size() > 1 ? args.words[1] : "devices";
+  auto adb_path = android::adb::locate(settings_.adb);
+  if (!adb_path)
+    throw std::runtime_error("Android platform-tools (adb) were not found. Install platform-tools or set: "
+                             "venture-cli settings set adb PATH");
+  android::adb::Client discovery(*adb_path);
+  const auto devices = discovery.devices();
+
+  if (sub == "devices") {
+    if (json_) {
+      Json out = Json::array();
+      for (const auto &device : devices)
+        out.push_back({{"serial", device.serial}, {"state", device.state},
+                       {"model", device.model}, {"ready", device.ready()}});
+      return print(out), 0;
+    }
+    if (devices.empty()) {
+      std::cout << "No Android/Quest device is visible to adb. Connect the headset and allow USB debugging.\n";
+      return 0;
+    }
+    std::vector<std::vector<std::string>> rows;
+    for (const auto &device : devices)
+      rows.push_back({device.serial, device.model, device.state,
+                      device.ready() ? "ready" : android::adb::state_message(device)});
+    table({"Serial", "Model", "ADB state", "Status"}, rows);
+    return 0;
+  }
+
+  if (sub != "inspect" && sub != "launch")
+    throw UsageError("quest takes devices, inspect GAME or launch GAME.");
+
+  wait_scan();
+  const auto game = resolve_game(args.word(2, "game"));
+  const auto package = package_of(game);
+  if (!paths::safe_package(package))
+    throw std::runtime_error(std::format("{} has no valid Android package name.", game.name));
+
+  const auto requested_serial = args.value("--serial").value_or("");
+  const android::adb::Device *selected = nullptr;
+  if (!requested_serial.empty()) {
+    auto found = std::ranges::find(devices, requested_serial, &android::adb::Device::serial);
+    if (found == devices.end())
+      throw std::runtime_error("The requested Quest serial is not visible to adb. Run: venture-cli quest devices");
+    selected = &*found;
+    if (!selected->ready())
+      throw std::runtime_error(android::adb::state_message(*selected));
+  } else {
+    std::vector<const android::adb::Device *> ready;
+    for (const auto &device : devices)
+      if (device.ready()) ready.push_back(&device);
+    if (ready.empty()) {
+      if (devices.empty())
+        throw std::runtime_error("No Quest is connected. Connect it and allow USB debugging, then run: venture-cli quest devices");
+      throw std::runtime_error(android::adb::state_message(devices.front()));
+    }
+    if (ready.size() != 1)
+      throw UsageError("More than one Quest is connected. Specify --serial SERIAL (see: venture-cli quest devices).");
+    selected = ready.front();
+  }
+
+  android::adb::Client headset(*adb_path, selected->serial);
+  auto app = headset.app(package);
+  if (!app)
+    throw std::runtime_error(std::format("{} ({}) is not installed on the selected Quest.", game.name, package));
+
+  std::uint64_t apk_bytes = 0;
+  for (const auto &apk : app->apks) apk_bytes += apk.size;
+
+  if (sub == "inspect") {
+    Json result{{"game", game.name}, {"package", package}, {"deviceModel", selected->model},
+                {"deviceSerial", selected->serial}, {"installedOnQuest", true},
+                {"versionCode", app->version_code}, {"apkCount", app->apks.size()},
+                {"apkBytes", apk_bytes}, {"entitlementVerified", false},
+                {"attestationCaptured", false},
+                {"note", "ADB package presence is not proof of Store entitlement or Device Attestation."}};
+    if (json_) return print(result), 0;
+    std::cout << std::format("{} is installed on {}.\nPackage: {}\nVersion code: {}\nAPKs: {} ({})\n",
+                             game.name, selected->model.empty() ? selected->serial : selected->model,
+                             package, app->version_code, app->apks.size(), bytes(apk_bytes));
+    std::cout << "This checks installation only; it does not verify ownership or capture authentication tokens.\n";
+    return 0;
+  }
+
+  // Launch the store-installed application through Android's own launcher
+  // intent. Never read the game's private process memory or credential store.
+  const auto output = headset.shell("monkey -p " + package +
+                                    " -c android.intent.category.LAUNCHER 1", {});
+  if (json_)
+    return print({{"game", game.name}, {"package", package}, {"deviceSerial", selected->serial},
+                  {"launchedOnQuest", true}, {"adbOutput", output},
+                  {"entitlementVerified", false}, {"attestationCaptured", false}}), 0;
+  std::cout << std::format("Started {} on Quest ({}).\n", game.name,
+                           selected->model.empty() ? selected->serial : selected->model);
+  std::cout << "Complete sign-in and the game's own checks on the headset. Venture does not extract "
+               "private app tokens or reuse one-time challenges.\n";
+  std::cout << "A PC multiplayer session can be created only if that game's backend supports an "
+               "official Quest-to-PC session handoff.\n";
   return 0;
 }
 
@@ -1432,6 +1542,7 @@ int Cli::run(const Args &args) {
   if (cmd == "import") return import_cmd(args);
   if (cmd == "import-saves") return import_saves_cmd(args);
   if (cmd == "export-saves") return export_saves_cmd(args);
+  if (cmd == "quest") return quest_cmd(args);
   if (cmd == "accounts") return accounts_cmd(args);
   if (cmd == "settings") return settings_cmd(args);
   throw UsageError(trf("Unknown command \"{0}\".", cmd));
