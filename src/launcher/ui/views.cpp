@@ -724,6 +724,7 @@ void App::draw() {
   draw_save_backups();
   draw_save_export();
   draw_store_link();
+  draw_dev_identity_prompt();
   draw_cancel_download();
   draw_report();
   draw_headset_check();
@@ -1907,6 +1908,10 @@ void App::draw_game_page(const std::vector<download::Job>& jobs) {
       badge(tr("Paused"), color::text2, color::surface_hi);
     else
       badge(tr("Not installed"), color::text2, color::surface_hi, icons::cloud);
+    if (dev_identity(g.id)) {
+      ImGui::SameLine(0, s(6));
+      badge("DEV IDENTITY", color::warning, color::alpha(color::warning, 0.14f), icons::warning);
+    }
     if (update) {
       ImGui::SameLine(0, s(6));
       badge(tr("Update available"), color::accent_text, color::accent_wash, icons::update);
@@ -2129,6 +2134,11 @@ void App::draw_game_page(const std::vector<download::Job>& jobs) {
           });
         };
         const bool data_folders = shows(Feature::game_data_folders);
+        if (tools && partial->plan.local) {
+          const bool dev = dev_identity(g.id);
+          if (menu_item(dev ? tr("Turn off dev identity") : tr("Use dev identity"), icons::warning, false, !running))
+            action([&] { set_dev_identity(g.id, !dev); });
+        }
         if (tools && data_folders && menu_item(tr("Show save data"), icons::folder, false, true)) open_data(false);
         if (tools && data_folders && menu_item(tr("Show game data"), icons::folder, false, true)) open_data(true);
         if (tools && data_folders && shows(Feature::import_folder) &&
@@ -5595,12 +5605,40 @@ void App::draw_uninstall() {
   }
 }
 
+void App::play_or_ask(const meta::Game& g) {
+  if (should_ask_dev_identity(g.id))
+    dev_ask_target_ = g.id;
+  else
+    play(g);
+}
+
 void App::request_play(const meta::Game& g) {
   if (const auto size = android_2d_download(g.id)) {
     android_2d_ask_ = Android2dAsk{g.id, play_key(g.id), g.name, *size};
     return;
   }
-  play(g);
+  play_or_ask(g);
+}
+
+void App::draw_dev_identity_prompt() {
+  if (!dev_ask_target_.empty() && !ImGui::IsPopupOpen("Use dev identity?"))
+    ImGui::OpenPopup("Use dev identity?");
+  if (begin_dialog("Use dev identity?", 500)) {
+    const auto* install = installed(dev_ask_target_, false);
+    dialog_text(tr("Use dev identity?"),
+                "This looks like a development build. Dev identity creates a local Developer user and does not contact Meta or check ownership. It is intended for development builds and apps imported from outside the Meta Store. Store games should use your Meta account; this local identity will not authenticate multiplayer services.");
+    const int clicked = dialog_footer({{tr("Cancel")}, {tr("Use my Meta account")}, {tr("Use dev identity"), Tone::primary}});
+    if (clicked >= 0 || !install || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+      const auto id = std::exchange(dev_ask_target_, {});
+      if (clicked == 1 || clicked == 2) {
+        action([&] { answer_dev_identity(id, clicked == 2); });
+        if (const auto* target = this->game(meta::base_app(id)))
+          action([&] { request_play(*target); });
+      }
+      ImGui::CloseCurrentPopup();
+    }
+    end_dialog();
+  }
 }
 
 void App::draw_android_2d() {
