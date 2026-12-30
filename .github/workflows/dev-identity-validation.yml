@@ -23,3 +23,12 @@ jobs:
     with:
       test: true
       package: false
+
+  # Produce a Windows installer and portable ZIP on pushes to the feature branch.
+  # Keep packaging out of pull_request runs to avoid duplicate, expensive builds.
+  windows:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/windows.yml
+    with:
+      test: true
+      package: true
