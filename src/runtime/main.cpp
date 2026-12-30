@@ -434,6 +434,7 @@ int main(int argc, char** argv) {
     std::uintptr_t credential_read = 0, credential_write = 0;
     bool inspect = false, boot_native = false, defer_gpu = false, test_a32_memory = false, prepare = false, refresh = false;
     bool leaderboard_writes = true;
+    bool dev_identity = false;
     bool runtime_worker = false, console = false;
     std::uint32_t parent_pid = 0;
     double run_seconds = 0;
@@ -444,6 +445,7 @@ int main(int argc, char** argv) {
       else if (option == "--package") package = value();
       else if (option == "--log") logfile = value();
       else if (option == "--console") console = true;
+      else if (option == "--dev-identity") dev_identity = true;
       else if (option == "--account") {
         account_key = value();
         // "local": no account; the game's platform calls are unauthenticated.
@@ -720,6 +722,7 @@ int main(int argc, char** argv) {
     if (!inspect) venture::engine_policy::prepare_renderer_defaults(venture::process_config(), libraries,
         {venture::renderer_capabilities::vrapi_variable_rate_shading});
     venture::process_config().platform_leaderboard_writes = leaderboard_writes;
+    venture::process_config().dev_identity = dev_identity;
     venture::freeze_process_isa();
     if (broker && account_key.empty())
       throw std::runtime_error("Credential broker requires an account key");
