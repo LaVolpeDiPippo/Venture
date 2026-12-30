@@ -134,7 +134,7 @@ def provision(rebuild=False):
         link = bootstrap.DEPS / link_name()
         bootstrap.DEPS.mkdir(parents=True, exist_ok=True)
         if os.path.lexists(link):
-            if link.is_symlink() or link.is_junction():
+            if link.is_symlink() or bootstrap.is_junction(link):
                 if link.resolve() == BASE.resolve():
                     print('[ffmpeg] reused verified shared cache', flush=True)
                     return link
@@ -178,7 +178,7 @@ def verify_source(archive, source):
                 continue
             relative = Path(member.name).relative_to(LOCK['strip'])
             target = source / relative
-            if target.is_symlink() or target.is_junction() or not target.resolve().is_relative_to(source.resolve()):
+            if target.is_symlink() or bootstrap.is_junction(target) or not target.resolve().is_relative_to(source.resolve()):
                 raise RuntimeError('Linked or escaping FFmpeg source file')
             digest = hashlib.sha256(bundle.extractfile(member).read()).hexdigest()
             with target.open('rb') as stream:
@@ -189,7 +189,7 @@ def verify_source(archive, source):
     pending = [source]
     while pending:
         directory = pending.pop()
-        if directory.is_symlink() or directory.is_junction():
+        if directory.is_symlink() or bootstrap.is_junction(directory):
             raise RuntimeError('Linked FFmpeg source directory')
         for entry in directory.iterdir():
             if entry.is_dir():
