@@ -1146,7 +1146,7 @@ TEST_CASE("Dev identity configuration rejects invalid overrides and canned Graph
   using namespace venture::ovrplatform;
   const std::map<std::string, std::string> values{
       {"VENTURE_DEV_USER_ID", "not-a-number"},
-      {"VENTURE_DEV_USER_ALIAS", "bad\\nname"},
+      {"VENTURE_DEV_USER_ALIAS", "bad\nname"},
       {"VENTURE_DEV_USER_NAME", "A valid dev name"},
       {"VENTURE_DEV_LATENCY_MS", "10001"}};
   const auto settings = dev_settings([&](const char* key) -> const char* {
