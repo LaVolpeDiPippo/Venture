@@ -135,7 +135,8 @@ msgid ""
 "  builds GAME [--as ACCOUNT]     Every version you can install, with its version\n"
 "                                 code, binary id and release channels\n"
 "  uninstall GAME [--yes]         Remove a game's files; saves are kept\n"
-"  play GAME [--as ACCOUNT|local] Launch a game and wait for it to exit\n"
+"  play GAME [--as ACCOUNT|local] [--dev-identity|--no-dev-identity]\n"
+"                                 Launch a game; dev identity is local-only for imported apps\n"
 "  logs GAME [--lines N]          The end of a game's last runtime log\n"
 "  report [GAME] [--upload]       Write a debug report about a game's last run\n"
 "                                 (the most recent one by default): what happened,\n"
@@ -1401,6 +1402,15 @@ msgstr ""
 msgid "Add to Steam"
 msgstr ""
 
+#: src/launcher/ui/views.cpp:2139
+msgid "Turn off dev identity"
+msgstr ""
+
+#: src/launcher/ui/views.cpp:2139
+#: src/launcher/ui/views.cpp:5630
+msgid "Use dev identity"
+msgstr ""
+
 #: src/launcher/ui/views.cpp:2132
 msgid "Show save data"
 msgstr ""
@@ -2473,6 +2483,7 @@ msgstr ""
 #: src/launcher/ui/views.cpp:5585
 #: src/launcher/ui/views.cpp:5641
 #: src/launcher/ui/views.cpp:5658
+#: src/launcher/ui/views.cpp:5630
 #: src/launcher/ui/views.cpp:5702
 #: src/launcher/ui/views.cpp:5809
 #: src/launcher/ui/views.cpp:5917
@@ -2968,6 +2979,14 @@ msgstr ""
 #. Uninstall dialog where each game is the headset's own app: Venture removes only its copy.
 #: src/launcher/ui/views.cpp:5583
 msgid "Removes only Venture's copy. Headset games and saves stay."
+msgstr ""
+
+#: src/launcher/ui/views.cpp:5624
+msgid "Use dev identity?"
+msgstr ""
+
+#: src/launcher/ui/views.cpp:5630
+msgid "Use my Meta account"
 msgstr ""
 
 #. The Android 2D component downloading, before a 2D app starts.
