@@ -2134,7 +2134,7 @@ void App::draw_game_page(const std::vector<download::Job>& jobs) {
           });
         };
         const bool data_folders = shows(Feature::game_data_folders);
-        if (tools && partial->plan.local && (!digits(partial->plan.app_id, 5) || dev_identity(g.id))) {
+        if (tools && partial->plan.local && (partial->plan.store_app_id.empty() || dev_identity(g.id))) {
           const bool dev = dev_identity(g.id);
           if (menu_item(dev ? tr("Turn off dev identity") : tr("Use dev identity"), icons::warning, false, !running))
             action([&] { set_dev_identity(g.id, !dev); });
