@@ -82,7 +82,7 @@ if not exist "build\windows-release\bin\venture.exe" (
 )
 
 echo.
-echo [4/4] Ensure NSIS is installed for the Windows installer...
+echo [4/5] Ensure NSIS is installed for the Windows installer...
 set "NSIS_DIR="
 for %%D in ("%ProgramFiles(x86)%\NSIS" "%ProgramFiles%\NSIS" "%LOCALAPPDATA%\Programs\NSIS") do (
     if exist "%%~D\makensis.exe" set "NSIS_DIR=%%~D"
