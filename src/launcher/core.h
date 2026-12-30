@@ -265,6 +265,12 @@ protected:
   // Adds a game to Steam or leaves it out (saved), then syncs.
   void set_in_steam(std::string_view app_id, bool in);
   bool in_steam(std::string_view app_id) const { return !settings_.steam_skip.contains(std::string(app_id)); }
+  // Opt-in local developer identity for imported development/other-store apps only.
+  void set_dev_identity(std::string_view app_id, bool on);
+  bool dev_identity(std::string_view app_id) const { return settings_.dev_identity.contains(std::string(app_id)); }
+  static bool suggests_dev_identity(std::string_view package);
+  bool should_ask_dev_identity(std::string_view app_id) const;
+  void answer_dev_identity(std::string_view app_id, bool use);
   // Hides a library entry or brings it back (saved). Only the library view
   // changes: installs, launches and Steam shortcuts stay as they are.
   void set_hidden(std::string_view app_id, bool hidden);
