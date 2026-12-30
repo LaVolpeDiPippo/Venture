@@ -292,6 +292,26 @@ def provision_platform_sdk() -> None:
     print("Platform SDK declarations verified")
 
 
+def is_junction(path: Path) -> bool:
+    """Detect directory junctions on Python versions before pathlib.is_junction()."""
+    checker = getattr(path, "is_junction", None)
+    if checker is not None:
+        return bool(checker())
+    if os.name != "nt":
+        return False
+
+    # pathlib.Path.is_junction() was added in Python 3.12. Use the Win32
+    # reparse-point attribute as a compatible fallback on Python 3.9-3.11.
+    import ctypes
+    get_attributes = ctypes.WinDLL("kernel32", use_last_error=True).GetFileAttributesW
+    get_attributes.argtypes = [ctypes.c_wchar_p]
+    get_attributes.restype = ctypes.c_uint32
+    attributes = get_attributes(str(path))
+    invalid_file_attributes = 0xFFFFFFFF
+    file_attribute_reparse_point = 0x400
+    return attributes != invalid_file_attributes and bool(attributes & file_attribute_reparse_point)
+
+
 def unlink_dangling_dependency(destination: Path) -> None:
     if destination.exists() or not os.path.lexists(destination):
         return
@@ -299,7 +319,7 @@ def unlink_dangling_dependency(destination: Path) -> None:
     # never traverse its target or replace a real directory/file.
     if destination.is_symlink():
         destination.unlink()
-    elif os.name == "nt" and destination.is_junction():
+    elif os.name == "nt" and is_junction(destination):
         os.rmdir(destination)
     else:
         raise RuntimeError(f"Refusing to replace non-link dependency: {destination.name}")
@@ -353,7 +373,7 @@ def download(name: str, spec: dict, destination: Path) -> None:
     staging = destination.with_name(destination.name + ".staging")
     # Check the final absolute deletion target, including parent junctions.
     allowed_roots = (DEPS.resolve(), TOOLCHAINS.resolve())
-    if (staging.is_symlink() or staging.is_junction() or
+    if (staging.is_symlink() or is_junction(staging) or
         not any(staging.resolve().is_relative_to(root) for root in allowed_roots)):
         raise RuntimeError(f"[{name}] refusing staging cleanup outside dependency roots")
     shutil.rmtree(staging, ignore_errors=True)
