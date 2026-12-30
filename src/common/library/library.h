@@ -148,6 +148,11 @@ struct Settings {
   // out are listed by app id.
   bool steam_add_new = true;
   std::set<std::string> steam_skip;
+  // Apps the player explicitly marks as development builds or other-store apps.
+  // Dev identity is local only and is restricted to imported/local installs.
+  std::set<std::string> dev_identity;
+  // Apps for which the one-time dev identity suggestion has already been answered.
+  std::set<std::string> dev_identity_asked;
   // Library entries the player hid (by library id): a view filter only. A
   // hidden game stays installed, launchable and in Steam; the library lists it
   // again while show_hidden is on (the library's "Show hidden" toggle).
