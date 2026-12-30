@@ -12,6 +12,7 @@
 #include "hle/ovrplatform/diagnostics.h"
 #include "hle/ovrplatform/progression.h"
 #include "hle/ovrplatform/identity_iap.h"
+#include "hle/ovrplatform/dev_provider.h"
 
 #include "hle/ovrplatform/social.h"
 #ifdef _WIN32
@@ -1110,4 +1111,64 @@ TEST_CASE(
   CHECK(offline->service("ovr_IAP_GetViewerPurchasesDurableCache", {}, {})
             .error.code == ErrorCode::identity_mismatch);
   CHECK(server.requests().size() == 3);
+}
+
+
+TEST_CASE("Dev identity provider is local, stable and never depends on a Meta account") {
+  using namespace venture::ovrplatform;
+  const auto settings = dev_settings([](const char*) -> const char* { return nullptr; });
+  CHECK(settings.user_id == 5000000000000001ULL);
+  CHECK(settings.alias == "Developer");
+  CHECK(settings.display_name == "Developer");
+  CHECK(settings.latency.count() == 0);
+  CHECK(settings.problems.empty());
+
+  auto provider = dev_provider(optest::app());
+  CHECK_FALSE(provider->prepare());
+  CHECK_FALSE(provider->entitlement({}).error);
+  const auto user = provider->logged_in_user({});
+  REQUIRE_FALSE(user.error);
+  CHECK(user.user.id == settings.user_id);
+  CHECK(user.user.alias == "Developer");
+  CHECK(user.user.display_name == "Developer");
+
+  const auto token = provider->access_token({});
+  REQUIRE_FALSE(token.error);
+  CHECK(token.text == "venture-dev-token");
+  CHECK(token.user.id == settings.user_id);
+
+  const auto proof = provider->user_proof({});
+  REQUIRE_FALSE(proof.error);
+  CHECK(proof.text == "venture-dev-nonce");
+}
+
+TEST_CASE("Dev identity configuration rejects invalid overrides and canned Graph calls are local") {
+  using namespace venture::ovrplatform;
+  const std::map<std::string, std::string> values{
+      {"VENTURE_DEV_USER_ID", "not-a-number"},
+      {"VENTURE_DEV_USER_ALIAS", "bad\\nname"},
+      {"VENTURE_DEV_USER_NAME", "A valid dev name"},
+      {"VENTURE_DEV_LATENCY_MS", "10001"}};
+  const auto settings = dev_settings([&](const char* key) -> const char* {
+    const auto it = values.find(key);
+    return it == values.end() ? nullptr : it->second.c_str();
+  });
+  CHECK(settings.user_id == 5000000000000001ULL);
+  CHECK(settings.alias == "Developer");
+  CHECK(settings.display_name == "A valid dev name");
+  CHECK(settings.latency.count() == 0);
+  CHECK(settings.problems.size() == 3);
+
+  CHECK(package_suggests_dev("com.dev.studio.game"));
+  CHECK(package_suggests_dev("dev.studio.game"));
+  CHECK_FALSE(package_suggests_dev("com.studio.game"));
+  CHECK_FALSE(package_suggests_dev("com.studio.dev"));
+
+  HttpRequest request;
+  request.endpoint = "identity-user";
+  request.id = "5000000000000001";
+  const auto response = dev_graph_response(request);
+  REQUIRE(response.status == 200);
+  CHECK(response.body.find("\\"id\\":\\"5000000000000001\\"") != std::string::npos);
+  CHECK(response.body.find("\\"alias\\":\\"Developer\\"") != std::string::npos);
 }
