@@ -1487,8 +1487,8 @@ void Core::set_dev_identity(std::string_view app_id, bool on) {
   if (on == settings_.dev_identity.contains(id)) return;
   if (on) {
     const auto* install = installed(id, false);
-    if (!install || !install->plan.local)
-      throw std::runtime_error("Dev identity is restricted to imported/local apps; store games must use Meta sign-in and entitlement.");
+    if (!install || !install->plan.local || digits(install->plan.app_id, 5))
+      throw std::runtime_error("Dev identity is restricted to unlinked local imports and development builds; Meta Store titles must use the real account and entitlement.");
     settings_.dev_identity.insert(id);
   } else {
     settings_.dev_identity.erase(id);
@@ -1502,15 +1502,15 @@ bool Core::should_ask_dev_identity(std::string_view app_id) const {
   const std::string id(app_id);
   if (settings_.dev_identity.contains(id) || settings_.dev_identity_asked.contains(id)) return false;
   const auto* install = installed(id, false);
-  return install && install->plan.local && suggests_dev_identity(install->plan.package);
+  return install && install->plan.local && !digits(install->plan.app_id, 5) && suggests_dev_identity(install->plan.package);
 }
 void Core::answer_dev_identity(std::string_view app_id, bool use) {
   const std::string id(app_id);
   settings_.dev_identity_asked.insert(id);
   if (use) {
     const auto* install = installed(id, false);
-    if (!install || !install->plan.local)
-      throw std::runtime_error("Dev identity is restricted to imported/local apps.");
+    if (!install || !install->plan.local || digits(install->plan.app_id, 5))
+      throw std::runtime_error("Dev identity is restricted to unlinked local imports and development builds.");
     settings_.dev_identity.insert(id);
   } else {
     settings_.dev_identity.erase(id);
@@ -2100,8 +2100,8 @@ void Core::launch_game(std::string_view id, std::string_view requested,
   const auto app_id = game_id;
   // Dev identity is strictly for imported/local software, never store-owned titles.
   const bool dev = settings_.dev_identity.contains(game_id);
-  if (dev && !install.plan.local)
-    throw std::runtime_error("Dev identity is restricted to imported/local apps; use your Meta account for store games.");
+  if (dev && (!install.plan.local || digits(install.plan.app_id, 5)))
+    throw std::runtime_error("Dev identity is restricted to unlinked local imports; use your Meta account for store-linked games.");
   if (dev) catalog_token.clear();
   // The runtime's account for saves and platform calls; "local" is none.
   const auto key = dev || choice.account_key.empty() ? std::string("local") : choice.account_key;
