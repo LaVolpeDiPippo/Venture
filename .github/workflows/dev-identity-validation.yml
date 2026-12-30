@@ -1,0 +1,21 @@
+name: Dev Identity validation
+
+on:
+  push:
+    branches:
+      - feat/unknown-sources-dev-identity
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  linux:
+    uses: ./.github/workflows/linux.yml
+    with:
+      test: true
+      package: false
