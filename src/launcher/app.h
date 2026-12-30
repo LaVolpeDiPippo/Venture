@@ -379,6 +379,9 @@ private:
   // Link to store page...: the import whose dialog is open and the pasted link.
   std::string store_link_target_, store_link_text_;
   void draw_store_link();
+  std::string dev_ask_target_;
+  void play_or_ask(const meta::Game& g);
+  void draw_dev_identity_prompt();
   std::string save_game_;  // the game picked in the Import page's save data card
   void take_import_picks();
   void draw_import();
