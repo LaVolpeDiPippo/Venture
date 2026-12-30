@@ -3,6 +3,7 @@ name: Dev Identity validation
 on:
   push:
     branches:
+      - main
       - feat/unknown-sources-dev-identity
   pull_request:
     branches:
@@ -24,7 +25,7 @@ jobs:
       test: true
       package: false
 
-  # Produce a Windows installer and portable ZIP on pushes to the feature branch.
+  # Produce a Windows installer and portable ZIP on pushes to main or the feature branch.
   # Keep packaging out of pull_request runs to avoid duplicate, expensive builds.
   windows:
     if: github.event_name == 'push'
