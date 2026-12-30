@@ -785,7 +785,7 @@ void Core::check_store_link(std::string target, std::string_view text) {
   store_link_check_ = {};
   store_link_check_.target = target;
   const auto *install = installed(target, false);
-  if (!install || !install->plan.local || digits(install->plan.app_id, 5)) {
+  if (!install || !install->plan.local || !install->plan.store_app_id.empty()) {
     store_link_check_.error = tr("Only imported games can be linked to a store page.");
     return;
   }
@@ -1502,7 +1502,7 @@ bool Core::should_ask_dev_identity(std::string_view app_id) const {
   const std::string id(app_id);
   if (settings_.dev_identity.contains(id) || settings_.dev_identity_asked.contains(id)) return false;
   const auto* install = installed(id, false);
-  return install && install->plan.local && !digits(install->plan.app_id, 5) && suggests_dev_identity(install->plan.package);
+  return install && install->plan.local && install->plan.store_app_id.empty() && suggests_dev_identity(install->plan.package);
 }
 void Core::answer_dev_identity(std::string_view app_id, bool use) {
   const std::string id(app_id);
@@ -2102,7 +2102,7 @@ void Core::launch_game(std::string_view id, std::string_view requested,
   const auto app_id = game_id;
   // Dev identity is strictly for imported/local software, never store-owned titles.
   const bool dev = settings_.dev_identity.contains(game_id);
-  if (dev && (!install.plan.local || digits(install.plan.app_id, 5)))
+  if (dev && (!install.plan.local || !install.plan.store_app_id.empty()))
     throw std::runtime_error("Dev identity is restricted to unlinked local imports; use your Meta account for store-linked games.");
   if (dev) catalog_token.clear();
   // The runtime's account for saves and platform calls; "local" is none.
