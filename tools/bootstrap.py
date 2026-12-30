@@ -162,23 +162,48 @@ NDK_CACHE = data_dir() / 'dev-cache'
 
 @contextlib.contextmanager
 def cache_lock(path: Path):
-    """Serialize downloads across worktrees; OS releases the lock after a crash."""
+    """Serialize shared-cache work and report when another process owns the lock.
+
+    The OS releases the lock after a process crash; the lock file itself is
+    intentionally retained and is not evidence of a stale/held lock.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a+b") as lock:
-        lock.seek(0)
-        lock.write(b"0")
-        lock.flush()
+        # msvcrt.locking locks a byte range. Ensure byte zero exists without
+        # appending another byte every time this lock is acquired.
+        lock.seek(0, os.SEEK_END)
+        if lock.tell() == 0:
+            lock.write(b"0")
+            lock.flush()
+
+        timeout_seconds = 1800
+        report_interval = 15
+        started = time.monotonic()
+        last_report = -report_interval
+
+        def report_wait():
+            elapsed = int(time.monotonic() - started)
+            nonlocal last_report
+            if elapsed - last_report >= report_interval:
+                print(f"[cache] waiting for another process to release {path} ({elapsed}s)", flush=True)
+                last_report = elapsed
+
         if os.name == "nt":
             import msvcrt
-            deadline = time.monotonic() + 1800
             while True:
                 try:
                     lock.seek(0)
                     msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
                     break
                 except OSError:
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"waiting for dependency cache lock: {path}")
+                    elapsed = time.monotonic() - started
+                    if elapsed >= timeout_seconds:
+                        raise TimeoutError(f"timed out waiting for dependency cache lock: {path}")
+                    report_wait()
                     time.sleep(1)
+            waited = time.monotonic() - started
+            if waited >= 1:
+                print(f"[cache] acquired {path} after {int(waited)}s", flush=True)
             try:
                 yield
             finally:
@@ -186,7 +211,19 @@ def cache_lock(path: Path):
                 msvcrt.locking(lock.fileno(), msvcrt.LK_UNLCK, 1)
         else:
             import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX)
+            while True:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    elapsed = time.monotonic() - started
+                    if elapsed >= timeout_seconds:
+                        raise TimeoutError(f"timed out waiting for dependency cache lock: {path}")
+                    report_wait()
+                    time.sleep(1)
+            waited = time.monotonic() - started
+            if waited >= 1:
+                print(f"[cache] acquired {path} after {int(waited)}s", flush=True)
             try:
                 yield
             finally:
