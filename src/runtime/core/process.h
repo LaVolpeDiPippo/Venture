@@ -54,6 +54,8 @@ struct ProcessConfig {
   // cache.
   std::string account_key = "local";
   std::filesystem::path guest_cache_dir;
+  // Explicit per-app local development identity; never a Meta credential.
+  bool dev_identity = false;
   // Other Android cache mounts share the same per-account parent. Persistent
   // files under data_dir can be on a different drive.
   std::filesystem::path guest_cache_path(std::string_view relative) const {
