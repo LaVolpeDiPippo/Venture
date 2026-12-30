@@ -1169,6 +1169,6 @@ TEST_CASE("Dev identity configuration rejects invalid overrides and canned Graph
   request.id = "5000000000000001";
   const auto response = dev_graph_response(request);
   REQUIRE(response.status == 200);
-  CHECK(response.body.find("\\"id\\":\\"5000000000000001\\"") != std::string::npos);
-  CHECK(response.body.find("\\"alias\\":\\"Developer\\"") != std::string::npos);
+  CHECK(response.body.find(R"("id":"5000000000000001")") != std::string::npos);
+  CHECK(response.body.find(R"("alias":"Developer")") != std::string::npos);
 }
