@@ -1487,12 +1487,14 @@ void Core::set_dev_identity(std::string_view app_id, bool on) {
   if (on == settings_.dev_identity.contains(id)) return;
   if (on) {
     const auto* install = installed(id, false);
-    if (!install || !install->plan.local || digits(install->plan.app_id, 5))
+    if (!install || !install->plan.local || !install->plan.store_app_id.empty())
       throw std::runtime_error("Dev identity is restricted to unlinked local imports and development builds; Meta Store titles must use the real account and entitlement.");
     settings_.dev_identity.insert(id);
   } else {
     settings_.dev_identity.erase(id);
   }
+  // An explicit choice in the menu or CLI also answers the one-time prompt.
+  settings_.dev_identity_asked.insert(id);
   settings_.save(data_);
 }
 bool Core::suggests_dev_identity(std::string_view package) {
@@ -1506,15 +1508,15 @@ bool Core::should_ask_dev_identity(std::string_view app_id) const {
 }
 void Core::answer_dev_identity(std::string_view app_id, bool use) {
   const std::string id(app_id);
-  settings_.dev_identity_asked.insert(id);
   if (use) {
     const auto* install = installed(id, false);
-    if (!install || !install->plan.local || digits(install->plan.app_id, 5))
+    if (!install || !install->plan.local || !install->plan.store_app_id.empty())
       throw std::runtime_error("Dev identity is restricted to unlinked local imports and development builds.");
     settings_.dev_identity.insert(id);
   } else {
     settings_.dev_identity.erase(id);
   }
+  settings_.dev_identity_asked.insert(id);
   settings_.save(data_);
 }
 void Core::set_update_pinned(std::string_view app_id, bool pinned) {
@@ -1995,6 +1997,14 @@ void Core::launch_game(std::string_view id, std::string_view requested,
     throw std::runtime_error(
         i18n::tr("This game is not completely installed. Resume its download first."));
   }
+  // Validate this before acquiring a launch lock or queuing asynchronous work.
+  const bool dev = settings_.dev_identity.contains(game_id);
+  if (dev && (!i->plan.local || !i->plan.store_app_id.empty()))
+    throw std::runtime_error("Dev identity is restricted to unlinked local imports; use your Meta account for store-linked games.");
+#ifdef __ANDROID__
+  if (dev)
+    throw std::runtime_error("Dev Identity is currently supported only by the PC runtime.");
+#endif
   // A free trial the account holds ends as on a Quest: once its play time,
   // its 30 days or Meta's grant is used up the game no longer starts, and its
   // saves stay for when it is bought. The runtime counts the play time.
@@ -2100,10 +2110,6 @@ void Core::launch_game(std::string_view id, std::string_view requested,
     throw std::runtime_error(i18n::tr("This game is already running in another Venture launcher."));
   }
   const auto app_id = game_id;
-  // Dev identity is strictly for imported/local software, never store-owned titles.
-  const bool dev = settings_.dev_identity.contains(game_id);
-  if (dev && (!install.plan.local || !install.plan.store_app_id.empty()))
-    throw std::runtime_error("Dev identity is restricted to unlinked local imports; use your Meta account for store-linked games.");
   if (dev) catalog_token.clear();
   // The runtime's account for saves and platform calls; "local" is none.
   const auto key = dev || choice.account_key.empty() ? std::string("local") : choice.account_key;
