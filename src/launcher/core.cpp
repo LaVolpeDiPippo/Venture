@@ -25,6 +25,7 @@
 #include "common/process.h"
 #include "common/saves_migration.h"
 #include "hle/ovrplatform/broker.h"
+#include "hle/ovrplatform/dev_provider.h"
 #include <chrono>
 
 namespace venture::launcher {
@@ -1481,6 +1482,41 @@ void Core::set_in_steam(std::string_view app_id, bool in) {
   settings_.save(data_);
   sync_steam();
 }
+void Core::set_dev_identity(std::string_view app_id, bool on) {
+  const std::string id(app_id);
+  if (on == settings_.dev_identity.contains(id)) return;
+  if (on) {
+    const auto* install = installed(id, false);
+    if (!install || !install->plan.local)
+      throw std::runtime_error("Dev identity is restricted to imported/local apps; store games must use Meta sign-in and entitlement.");
+    settings_.dev_identity.insert(id);
+  } else {
+    settings_.dev_identity.erase(id);
+  }
+  settings_.save(data_);
+}
+bool Core::suggests_dev_identity(std::string_view package) {
+  return ovrplatform::package_suggests_dev(package);
+}
+bool Core::should_ask_dev_identity(std::string_view app_id) const {
+  const std::string id(app_id);
+  if (settings_.dev_identity.contains(id) || settings_.dev_identity_asked.contains(id)) return false;
+  const auto* install = installed(id, false);
+  return install && install->plan.local && suggests_dev_identity(install->plan.package);
+}
+void Core::answer_dev_identity(std::string_view app_id, bool use) {
+  const std::string id(app_id);
+  settings_.dev_identity_asked.insert(id);
+  if (use) {
+    const auto* install = installed(id, false);
+    if (!install || !install->plan.local)
+      throw std::runtime_error("Dev identity is restricted to imported/local apps.");
+    settings_.dev_identity.insert(id);
+  } else {
+    settings_.dev_identity.erase(id);
+  }
+  settings_.save(data_);
+}
 void Core::set_update_pinned(std::string_view app_id, bool pinned) {
   if (!meta::version_binary(app_id).empty()) return;
   const std::string id(app_id);
@@ -2062,23 +2098,29 @@ void Core::launch_game(std::string_view id, std::string_view requested,
     throw std::runtime_error(i18n::tr("This game is already running in another Venture launcher."));
   }
   const auto app_id = game_id;
+  // Dev identity is strictly for imported/local software, never store-owned titles.
+  const bool dev = settings_.dev_identity.contains(game_id);
+  if (dev && !install.plan.local)
+    throw std::runtime_error("Dev identity is restricted to imported/local apps; use your Meta account for store games.");
+  if (dev) catalog_token.clear();
   // The runtime's account for saves and platform calls; "local" is none.
-  const auto key = choice.account_key.empty() ? std::string("local") : choice.account_key;
+  const auto key = dev || choice.account_key.empty() ? std::string("local") : choice.account_key;
   const auto runtime = settings_.runtime;
   const auto root = root_of(install);
   const bool console = settings_.console;
   if (settings_.runtime_override())
     log::warn("launcher", "Using the runtime set by VENTURE_RUNTIME: {}",
               paths::utf8(runtime));
-  notice_ = catalog_token.empty()
-                ? i18n::tr("Preparing application credentials...")
-                : i18n::tr("Updating the installation manifest from Meta...");
+  notice_ = dev ? "Starting with dev identity..."
+                : catalog_token.empty()
+                    ? i18n::tr("Preparing application credentials...")
+                    : i18n::tr("Updating the installation manifest from Meta...");
   // A preparation running now would hold the caches the game writes; it stops at once
   // and the game starts once it is gone.
   auto preparation = stop_preparation();
   worker_->submit([this, install, app_id, key, runtime, root, details, reply,
                    console, catalog_token, preparation, trial_path,
-                   trial_seconds](std::stop_token stop) -> Worker::Completion {
+                   trial_seconds, dev](std::stop_token stop) -> Worker::Completion {
     try {
       if (preparation) finish_preparation(*preparation);
       if (reply) {
@@ -2117,15 +2159,18 @@ void Core::launch_game(std::string_view id, std::string_view requested,
       ovrplatform::AppIdentity identity{
           install.plan.app_id, install.plan.package, install.plan.binary_id,
           static_cast<std::int64_t>(std::stoll(install.plan.version_code))};
-      auto broker = std::make_shared<ovrplatform::CredentialBroker>(
-          identity, key, ovrplatform::runtime_secret_store(key),
-          ovrplatform::meta_http_transport());
-      auto error = broker->prepare(stop);
-      if (error)
-        throw std::runtime_error(error.message);
+      std::shared_ptr<ovrplatform::CredentialBroker> broker;
+      if (!dev) {
+        broker = std::make_shared<ovrplatform::CredentialBroker>(
+            identity, key, ovrplatform::runtime_secret_store(key),
+            ovrplatform::meta_http_transport());
+        auto error = broker->prepare(stop);
+        if (error)
+          throw std::runtime_error(error.message);
+      }
       if (stop.stop_requested())
         throw std::runtime_error(i18n::tr("Game launch cancelled."));
-      return [this, install, app_id, key, runtime, root, console, broker,
+      return [this, install, app_id, key, runtime, root, console, broker, dev,
               details, reply, catalog = std::move(catalog), trial_path, trial_seconds] {
         launch_pending_.erase(app_id);
         if (reply && !reply->begin()) {
@@ -2134,7 +2179,7 @@ void Core::launch_game(std::string_view id, std::string_view requested,
         }
         bool success = false;
         action([&] {
-          auto valid = broker->handle(Json{{"op", "validate"}});
+          auto valid = broker ? broker->handle(Json{{"op", "validate"}}) : Json{{"error", 0}};
           if (number(valid, "error") != 0)
             throw std::runtime_error(
                 i18n::tr("Account changed while the game was starting. Try again."));
@@ -2178,6 +2223,8 @@ void Core::launch_game(std::string_view id, std::string_view requested,
               "--parent-pid", std::to_string(current_process_id())};
           if (console)
             args.push_back("--console");
+          if (dev)
+            args.push_back("--dev-identity");
           if (options_.smoke_seconds)
             args.insert(args.end(), {"--run-seconds",
                                      std::to_string(options_.smoke_seconds)});
@@ -2205,13 +2252,14 @@ void Core::launch_game(std::string_view id, std::string_view requested,
                           [broker, routes = std::move(routes), details, key, queue = launch_queue_](const Json &request) {
                             const auto op = str(request, "op");
                             if (op == "launch_details" || op == "launch_other_app") {
-                              if (number(broker->handle(Json{{"op", "validate"}}), "error") != 0)
+                              if (broker && number(broker->handle(Json{{"op", "validate"}}), "error") != 0)
                                 return Json{{"success", false}};
                               if (op == "launch_details") return Json{{"details", launch_details_json(details)}};
                               return request_launch(queue, key, request);
                             }
                             for (const auto &[prefix, handler] : routes)
                               if (op.starts_with(prefix)) return handler(request);
+                            if (!broker) return Json{{"error", -20000}};
                             return broker->handle(request);
                           }, environment, removed);
           success = true; // the process is running, even if cache bookkeeping fails
@@ -2224,9 +2272,12 @@ void Core::launch_game(std::string_view id, std::string_view requested,
                 std::chrono::system_clock::now()));
             save_library();
           }
-          log::info("runtime",
-                    "Launched Quest application {} using credential broker.",
-                    app_id);
+          if (dev)
+            log::warn("runtime", "Launched {} with DEV IDENTITY (local user; no Meta account or entitlement check).", app_id);
+          else
+            log::info("runtime",
+                      "Launched Quest application {} using credential broker.",
+                      app_id);
         });
         if (!success) {
           game_locks_.erase(app_id);
