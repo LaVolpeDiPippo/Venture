@@ -308,6 +308,7 @@ public:
       auto nonce = venture::str(body, "nonce");
       if (nonce.empty() || nonce.find('\0') != nonce.npos)
         return {failure(ErrorCode::invalid_response)};
+      log::info("ovrplatform", "Meta UserProof generated (single-use nonce; value withheld).");
       return {{}, {}, std::move(nonce)};
     } catch (...) {
       return {failure(ErrorCode::unavailable)};
