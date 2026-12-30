@@ -448,8 +448,11 @@ def build_dependency():
     # Windows Git Bash/MinGW process spawning can stall with several concurrent
     # compiler shells. Build FFmpeg serially on Windows; keep parallel builds on POSIX.
     make_jobs = '-j1' if os.name == 'nt' else '-j4'
+    print(f'[ffmpeg] compiling sources ({make_jobs})', flush=True)
     subprocess.run([make, *make_flags, make_jobs], cwd=build, env=env, check=True)
+    print('[ffmpeg] verifying patched decoder objects', flush=True)
     verify_decode_objects(build)
+    print('[ffmpeg] installing compiled libraries', flush=True)
     subprocess.run([make, *make_flags, 'install'], cwd=build, env=env, check=True)
     (install / 'include/ffnvcodec').mkdir(exist_ok=True, parents=True)
     for name in LOCK['nv_codec_headers']['headers_sha256']:
