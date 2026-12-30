@@ -3,6 +3,7 @@ setlocal EnableExtensions
 title Venture - Windows build
 
 set "ROOT=%~dp0"
+set "RESULT=1"
 cd /d "%ROOT%" || goto :failed
 if not defined VENTURE_BUILD_JOBS set "VENTURE_BUILD_JOBS=4"
 
@@ -22,7 +23,7 @@ if errorlevel 1 (
         echo ERROR: Python 3.11 or newer was not found.
         goto :failed
     )
-    set "PYTHON=py -3.11"
+    set "PYTHON=py -3"
 )
 
 %PYTHON% -c "import sys; raise SystemExit(0 if sys.version_info >= (3,11) else 1)"
@@ -60,7 +61,7 @@ if errorlevel 1 (
 echo.
 echo [1/4] Provision pinned toolchains, JDK, ANGLE and verified FFmpeg...
 %PYTHON% tools\bootstrap.py --jdk --angle
-if errorlevel 1 goto :failed
+if errorlevel 1 (\n    set "RESULT=%ERRORLEVEL%"\n    goto :failed\n)
 
 if not exist ".deps\cmake\bin\cmake.exe" (
     echo ERROR: CMake was not provisioned.
@@ -101,8 +102,6 @@ pause
 exit /b 0
 
 :failed
-set "RESULT=%ERRORLEVEL%"
-if "%RESULT%"=="0" set "RESULT=1"
 echo.
 echo BUILD FAILED (exit code %RESULT%).
 echo Review the first error printed above. Existing .deps and shared caches are kept.
